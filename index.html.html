@@ -1,0 +1,1647 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>籃球熱血島 BASKETBALL ISLAND｜HOOP 3D 互動地圖</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Inter', 'Noto Sans TC', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #7cc4cf;
+      user-select: none;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+    }
+
+    /* 懸浮白色名牌膠囊 (跟隨 3D 座標) */
+    .island-badge {
+      position: absolute;
+      transform: translate(-50%, -100%);
+      background: rgba(255, 253, 248, 0.96);
+      backdrop-filter: blur(8px);
+      border-radius: 999px;
+      padding: 5px 12px 5px 9px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: 0 6px 18px rgba(15, 23, 42, 0.16), 0 1px 3px rgba(15, 23, 42, 0.1);
+      border: 1.5px solid rgba(255, 255, 255, 0.9);
+      cursor: pointer;
+      white-space: nowrap;
+      transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease, opacity 0.25s ease;
+      z-index: 15;
+      pointer-events: auto;
+    }
+    .island-badge:hover {
+      transform: translate(-50%, -108%) scale(1.07);
+      box-shadow: 0 10px 24px rgba(234, 88, 12, 0.28);
+      border-color: #fb923c;
+      z-index: 25;
+    }
+    .island-badge.is-active {
+      background: #1e293b;
+      border-color: #f97316;
+      transform: translate(-50%, -108%) scale(1.08);
+    }
+    .island-badge.is-active .badge-title {
+      color: #ffffff;
+    }
+    .badge-num {
+      font-size: 11px;
+      font-weight: 800;
+      color: #ea580c;
+      letter-spacing: 0.02em;
+    }
+    .badge-title {
+      font-size: 12px;
+      font-weight: 800;
+      color: #1e293b;
+      letter-spacing: 0.01em;
+    }
+    .badge-check {
+      width: 14px;
+      height: 14px;
+      border-radius: 999px;
+      background: #10b981;
+      color: white;
+      font-size: 9px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-left: 2px;
+    }
+
+    /* 頂部米白膠囊工具列樣式 */
+    .ui-pill-surface {
+      background: rgba(252, 250, 245, 0.94);
+      backdrop-filter: blur(12px);
+      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.14), 0 1px 2px rgba(15, 23, 42, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.85);
+    }
+
+    .tool-btn {
+      width: 44px;
+      height: 44px;
+      border-radius: 999px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      color: #57534e;
+      transition: all 0.2s ease;
+      cursor: pointer;
+    }
+    @media (min-width: 640px) {
+      .tool-btn {
+        width: 50px;
+        height: 50px;
+      }
+    }
+    .tool-btn:hover {
+      background: rgba(231, 229, 228, 0.65);
+      color: #1c1917;
+    }
+    .tool-btn.is-active {
+      background: #292524;
+      color: #ffffff;
+      box-shadow: 0 4px 12px rgba(28, 25, 23, 0.28);
+    }
+
+    .time-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 999px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #78716c;
+      transition: all 0.2s ease;
+      cursor: pointer;
+    }
+    @media (min-width: 640px) {
+      .time-btn {
+        width: 40px;
+        height: 40px;
+      }
+    }
+    .time-btn:hover {
+      background: rgba(231, 229, 228, 0.65);
+      color: #1c1917;
+    }
+    .time-btn.is-active {
+      background: #292524;
+      color: #ffffff;
+      box-shadow: 0 4px 10px rgba(28, 25, 23, 0.25);
+    }
+
+    /* 自訂捲軸 */
+    ::-webkit-scrollbar { width: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(120, 113, 108, 0.3); border-radius: 999px; }
+  </style>
+</head>
+<body>
+
+  <!-- 3D 畫布容器 -->
+  <div id="canvas-container"></div>
+
+  <!-- 3D 投影懸浮名牌容器 -->
+  <div id="badges-layer" class="fixed inset-0 pointer-events-none z-10 overflow-hidden"></div>
+
+  <!-- ==================== 左上角標題卡片 ==================== -->
+  <div class="fixed top-4 left-4 sm:top-5 sm:left-5 z-30 flex flex-col gap-2">
+    <div id="brandCard" class="ui-pill-surface rounded-2xl px-4 py-3 sm:px-5 sm:py-3.5 cursor-pointer transition hover:scale-[1.02]" title="點擊查看企劃資訊">
+      <div class="flex items-center gap-2.5">
+        <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-orange-500 to-amber-600 flex items-center justify-center text-white shadow-sm shrink-0">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <circle cx="12" cy="12" r="9.5"/>
+            <path d="M2.8 12h18.4M12 2.5v19M5.2 5.2c3.5 3.8 3.5 9.8 0 13.6M18.8 5.2c-3.5 3.8-3.5 9.8 0 13.6"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-xl font-black tracking-tight text-stone-800 leading-tight">籃球熱血島</h1>
+          <div class="flex items-center gap-1.5 mt-0.5">
+            <span class="text-[11px] sm:text-xs font-extrabold tracking-wider text-orange-600">HOOP</span>
+            <span class="text-[11px] sm:text-xs font-bold text-stone-600">3D 互動地圖</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 企劃開發者小卡 (預設收合，點擊標題卡片切換) -->
+    <div id="plannerPopup" class="hidden ui-pill-surface rounded-2xl p-3.5 max-w-[240px] text-xs text-stone-700 shadow-xl">
+      <div class="flex items-center justify-between border-b border-stone-200 pb-1.5 mb-2">
+        <span class="font-extrabold text-stone-800">BK 籃球企劃・微縮專案</span>
+        <button id="closePlannerBtn" type="button" class="text-stone-400 hover:text-stone-700 font-bold">✕</button>
+      </div>
+      <p class="leading-relaxed text-[11px] text-stone-600">
+        以等角低多邊形（Isometric Low-Poly）打造的多島嶼籃球主題生態圈，點擊島上名牌或使用頂部工具列探索四大主題球場。
+      </p>
+      <div class="mt-2 pt-2 border-t border-stone-200/80 flex items-center justify-between text-[10px] font-bold text-orange-600">
+        <span>設計企劃：BK 籃球企劃</span>
+        <span>V1.0</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 頂部中央雙膠囊控制列 ==================== -->
+  <header class="fixed top-4 sm:top-5 left-1/2 -translate-x-1/2 z-30 flex flex-wrap sm:flex-nowrap items-center justify-center gap-2 sm:gap-3 w-[95vw] sm:w-auto pointer-events-none mt-16 sm:mt-0">
+
+    <!-- 左側膠囊：4 種時段光影切換 -->
+    <div class="ui-pill-surface rounded-full px-2 py-1.5 flex items-center gap-1 pointer-events-auto" role="group" aria-label="時段光影切換">
+      <!-- 清晨 Dawn -->
+      <button type="button" data-time="dawn" class="time-btn" title="清晨 Dawn">
+        <svg class="w-4 h-4 sm:w-5 sm:h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 10V2M4.93 10.93l1.41 1.41M2 18h2M20 18h2M17.66 12.34l1.41-1.41M22 22H2M8 18a4 4 0 0 1 8 0"/>
+        </svg>
+      </button>
+      <!-- 正午 Noon (預設開啟) -->
+      <button type="button" data-time="noon" class="time-btn is-active" title="正午 Noon">
+        <svg class="w-4 h-4 sm:w-5 sm:h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="4"/>
+          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+        </svg>
+      </button>
+      <!-- 黃昏 Sunset -->
+      <button type="button" data-time="sunset" class="time-btn" title="黃昏 Sunset">
+        <svg class="w-4 h-4 sm:w-5 sm:h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 10V2M4.93 10.93l1.41 1.41M2 18h2M20 18h2M17.66 12.34l1.41-1.41M22 22H2M16 18a4 4 0 0 0-8 0"/>
+          <path d="M12 6l-2 2h4l-2-2z" fill="currentColor"/>
+        </svg>
+      </button>
+      <!-- 夜晚 Night -->
+      <button type="button" data-time="night" class="time-btn" title="夜晚 Night">
+        <svg class="w-4 h-4 sm:w-5 sm:h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+        </svg>
+      </button>
+    </div>
+
+    <!-- 右側膠囊：6 個功能開關 -->
+    <div class="ui-pill-surface rounded-full px-2.5 py-1.5 flex items-center gap-1 sm:gap-1.5 pointer-events-auto" role="group" aria-label="地圖功能控制">
+      <!-- 1. 名牌 -->
+      <button id="btnToggleBadges" type="button" class="tool-btn is-active" title="顯示/隱藏懸浮名牌">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="3" y="7" width="18" height="10" rx="5"/>
+          <circle cx="8" cy="12" r="1.5" fill="currentColor"/>
+        </svg>
+        <span class="text-[9px] sm:text-[10px] font-bold leading-none">名牌</span>
+      </button>
+
+      <!-- 2. 地標 -->
+      <button id="btnTogglePins" type="button" class="tool-btn is-active" title="顯示/隱藏 3D 跳動定位針">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/>
+          <circle cx="12" cy="10" r="3"/>
+        </svg>
+        <span class="text-[9px] sm:text-[10px] font-bold leading-none">地標</span>
+      </button>
+
+      <!-- 3. 協作線 -->
+      <button id="btnToggleRoutes" type="button" class="tool-btn is-active" title="顯示/隱藏分區連線路徑">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="6" cy="18" r="2.5"/>
+          <circle cx="18" cy="6" r="2.5"/>
+          <path d="M8.5 16.5C12 15 12 9 15.5 7.5" stroke-dasharray="2.5 2.5"/>
+        </svg>
+        <span class="text-[9px] sm:text-[10px] font-bold leading-none">協作線</span>
+      </button>
+
+      <!-- 4. 暫停 -->
+      <button id="btnTogglePause" type="button" class="tool-btn" title="暫停/恢復島上動態">
+        <svg id="iconPause" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="6" y="4" width="4" height="16" rx="1"/>
+          <rect x="14" y="4" width="4" height="16" rx="1"/>
+        </svg>
+        <svg id="iconPlay" class="w-4 h-4 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polygon points="6 4 20 12 6 20 6 4"/>
+        </svg>
+        <span id="labelPause" class="text-[9px] sm:text-[10px] font-bold leading-none">暫停</span>
+      </button>
+
+      <!-- 5. 鳥瞰 (預設高亮深色圓形底) -->
+      <button id="btnAerialView" type="button" class="tool-btn is-active" title="飛回高空鳥瞰視角">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polygon points="12 2 22 8.5 12 15 2 8.5 12 2"/>
+          <polyline points="2 15.5 12 22 22 15.5"/>
+        </svg>
+        <span class="text-[9px] sm:text-[10px] font-bold leading-none">鳥瞰</span>
+      </button>
+
+      <!-- 6. 日誌 -->
+      <button id="btnToggleJournal" type="button" class="tool-btn" title="開啟球場探索日誌 / 集章冊">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="4" y="3" width="16" height="18" rx="2"/>
+          <line x1="8" y1="8" x2="16" y2="8"/>
+          <line x1="8" y1="12" x2="16" y2="12"/>
+          <line x1="8" y1="16" x2="12" y2="16"/>
+        </svg>
+        <span class="text-[9px] sm:text-[10px] font-bold leading-none">日誌</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ==================== 左下角視角重置圓形按鈕 (對齊參考圖左下角按鈕) ==================== -->
+  <button id="btnBottomReset" type="button" title="重置視角與聚焦狀態"
+    class="fixed bottom-5 left-5 z-30 w-12 h-12 rounded-full bg-stone-800/90 hover:bg-stone-900 text-white shadow-xl flex items-center justify-center transition hover:scale-105 active:scale-95 border border-white/15">
+    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+      <path d="M3 7V5a2 2 0 0 1 2-2h2"/>
+      <path d="M17 3h2a2 2 0 0 1 2 2v2"/>
+      <path d="M21 17v2a2 2 0 0 1-2 2h-2"/>
+      <path d="M7 21H5a2 2 0 0 1-2-2v-2"/>
+      <circle cx="12" cy="12" r="3"/>
+    </svg>
+  </button>
+
+  <!-- ==================== 右下角快速分區導覽指示器 ==================== -->
+  <div class="fixed bottom-5 right-5 z-20 hidden md:flex items-center gap-2 ui-pill-surface rounded-full px-3.5 py-2 text-xs font-bold text-stone-700">
+    <span class="w-2 h-2 rounded-full bg-orange-500 animate-pulse"></span>
+    <span id="statusIndicatorText">目前視角：全島高空鳥瞰</span>
+  </div>
+
+  <!-- ==================== 分區聚焦介紹彈出卡片 (點擊島上名牌時顯示) ==================== -->
+  <div id="zoneDetailCard" class="hidden fixed bottom-20 sm:bottom-8 left-1/2 -translate-x-1/2 z-30 w-[92vw] max-w-md ui-pill-surface rounded-3xl p-5 shadow-2xl border border-orange-200/80 transition-all">
+    <div class="flex items-start justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <span id="detailZoneNum" class="px-2.5 py-1 rounded-xl bg-orange-500 text-white text-xs font-black tracking-wider">01</span>
+        <div>
+          <span id="detailZoneEng" class="text-[10px] font-extrabold tracking-widest text-orange-600 uppercase block">ARENA CORE</span>
+          <h2 id="detailZoneTitle" class="text-lg font-black text-stone-800 leading-tight">中央競技主場館</h2>
+        </div>
+      </div>
+      <button id="closeDetailCardBtn" type="button" class="w-8 h-8 rounded-full bg-stone-200/70 hover:bg-stone-300 text-stone-600 flex items-center justify-center font-bold text-sm transition">
+        ✕
+      </button>
+    </div>
+
+    <p id="detailZoneDesc" class="mt-3 text-xs sm:text-sm text-stone-600 leading-relaxed">
+      主島核心的大型半露天圓頂籃球競技館，配備職業級懸吊計分板與環繞階梯觀眾看台。
+    </p>
+
+    <!-- 特色標籤 -->
+    <div id="detailZoneTags" class="mt-3 flex flex-wrap gap-1.5"></div>
+
+    <!-- 底部操作列：打卡集章 + 切換下一站 -->
+    <div class="mt-4 pt-3 border-t border-stone-200/80 flex items-center justify-between gap-2">
+      <button id="btnStampZone" type="button" class="flex-1 py-2 px-3 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-extrabold text-xs shadow-md shadow-orange-500/20 transition flex items-center justify-center gap-1.5">
+        <span>🏀</span>
+        <span id="btnStampText">完成此球場打卡集章</span>
+      </button>
+      <button id="btnNextZone" type="button" class="py-2 px-3.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-white font-bold text-xs transition">
+        下一區 →
+      </button>
+    </div>
+  </div>
+
+  <!-- ==================== 右側滑出面板：球場探索日誌 / 集章冊 ==================== -->
+  <aside id="journalDrawer" class="fixed top-20 right-4 sm:right-5 bottom-20 w-[90vw] max-w-sm ui-pill-surface rounded-3xl p-5 z-30 shadow-2xl flex flex-col justify-between transition-all duration-300 translate-x-[120%] opacity-0 pointer-events-none">
+    <div class="flex flex-col min-h-0 flex-1">
+      <div class="flex items-center justify-between border-b border-stone-200 pb-3">
+        <div>
+          <div class="flex items-center gap-2">
+            <h3 class="text-base font-black text-stone-800">球場探索日誌</h3>
+            <span id="stampProgressBadge" class="text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-orange-100 text-orange-700">1 / 4 已打卡</span>
+          </div>
+          <p class="text-[11px] text-stone-500 mt-0.5">點擊下方區域飛往該島嶼並收集全島籃球印章</p>
+        </div>
+        <button id="closeJournalBtn" type="button" class="w-8 h-8 rounded-full bg-stone-200/70 hover:bg-stone-300 text-stone-600 flex items-center justify-center font-bold text-sm">
+          ✕
+        </button>
+      </div>
+
+      <!-- 進度條 -->
+      <div class="mt-3 mb-3">
+        <div class="w-full h-2 rounded-full bg-stone-200 overflow-hidden">
+          <div id="stampProgressBar" class="h-full bg-gradient-to-r from-orange-500 to-amber-500 transition-all duration-500" style="width: 25%"></div>
+        </div>
+      </div>
+
+      <!-- 分區清單 -->
+      <div id="journalList" class="flex-1 overflow-y-auto space-y-2.5 pr-1">
+        <!-- 由 JS 動態生成四大分區卡片 -->
+      </div>
+    </div>
+
+    <div class="pt-3 border-t border-stone-200 mt-3 flex items-center justify-between text-[11px] text-stone-500">
+      <span>BK 籃球企劃・HOOP ISLAND</span>
+      <button id="btnResetStamps" type="button" class="text-stone-400 hover:text-orange-600 underline">重置集章</button>
+    </div>
+  </aside>
+
+  <script>
+    // =========================================================================
+    // 1. 四大籃球主題分區資料定義
+    // =========================================================================
+    const ZONES_DATA = [
+      {
+        id: 'arena-core',
+        num: '01',
+        title: '中央競技主場館',
+        eng: 'ARENA CORE',
+        pos: new THREE.Vector3(0, 1.2, 0.5),
+        cameraOffset: new THREE.Vector3(14, 13, 15),
+        pinColor: 0xf97316,
+        desc: '主島核心的大型半露天圓頂籃球競技館，具備楓木色比賽地板、四面懸吊計分板與雙側階梯觀眾看台，是全島最高殿堂。',
+        tags: ['半露天圓頂主場', '懸吊電子計分板', '階梯觀眾席', 'FIBA 規格'],
+        stamped: true
+      },
+      {
+        id: 'street-court',
+        num: '02',
+        title: '街頭鬥牛聖地',
+        eng: '3X3 STREET COURT',
+        pos: new THREE.Vector3(11.5, 1.0, 4.5),
+        cameraOffset: new THREE.Vector3(12, 11, 13),
+        pinColor: 0x0ea5e9,
+        desc: '色彩繽紛的塗鴉貨櫃屋與橘藍撞色街頭鬥牛場，配備美式鐵網籃框與夜間高架探照燈，場上隨時有球員進行運球與跳投對決。',
+        tags: ['塗鴉貨櫃屋', '橘藍撞色地坪', '3v3 鬥牛場', '夜間照明燈柱'],
+        stamped: false
+      },
+      {
+        id: 'training-lab',
+        num: '03',
+        title: '體能與投籃訓練營',
+        eng: 'TRAINING LAB',
+        pos: new THREE.Vector3(-11.2, 1.0, -3.5),
+        cameraOffset: new THREE.Vector3(-12, 11, 13),
+        pinColor: 0x10b981,
+        desc: '專為射手與控衛打造的戶外訓練基地，設有綠色草皮敏捷梯、自動發球機籃框區、重訓架與三分球投籃熱區標示。',
+        tags: ['三分投籃熱區', '敏捷梯訓練', '戶外體能架', '發球機陣列'],
+        stamped: false
+      },
+      {
+        id: 'gear-lounge',
+        num: '04',
+        title: '裝備補給與休息站',
+        eng: 'GEAR & LOUNGE',
+        pos: new THREE.Vector3(1.5, 1.0, 12.2),
+        cameraOffset: new THREE.Vector3(11, 10, 14),
+        pinColor: 0xf59e0b,
+        desc: '面向碧藍海灣的球鞋展示貨櫃與運動能量吧台，設有暖色遮陽傘休憩區與海邊木棧道，打完球最適合在此吹海風補給。',
+        tags: ['限量球鞋貨櫃', '能量飲料吧台', '海景木棧道', '遮陽傘休憩區'],
+        stamped: false
+      }
+    ];
+
+    // 四種時段光影參數設定 (對齊參考圖清新柔和色調)
+    const TIME_PRESETS = {
+      dawn: {
+        name: '清晨 Dawn',
+        bg: 0xcbd5e1,
+        fog: 0xdbeafe,
+        water: 0x7dd3fc,
+        hemiSky: 0xffe4e6,
+        hemiGround: 0x94a3b8,
+        hemiInt: 0.85,
+        sunColor: 0xfdba74,
+        sunInt: 0.95,
+        sunPos: [-28, 18, -20],
+        nightGlow: 0.0
+      },
+      noon: {
+        name: '正午 Noon',
+        bg: 0x7ec8d4,
+        fog: 0x9ad8e2,
+        water: 0x62b6cb,
+        hemiSky: 0xffffff,
+        hemiGround: 0xa3b18a,
+        hemiInt: 0.92,
+        sunColor: 0xfffbeb,
+        sunInt: 1.08,
+        sunPos: [22, 36, 20],
+        nightGlow: 0.0
+      },
+      sunset: {
+        name: '黃昏 Sunset',
+        bg: 0xfdba74,
+        fog: 0xfed7aa,
+        water: 0x3b82f6,
+        hemiSky: 0xffedd5,
+        hemiGround: 0x78350f,
+        hemiInt: 0.78,
+        sunColor: 0xf97316,
+        sunInt: 1.25,
+        sunPos: [-32, 14, 24],
+        nightGlow: 0.35
+      },
+      night: {
+        name: '夜晚 Night',
+        bg: 0x0f172a,
+        fog: 0x1e293b,
+        water: 0x0c4a6e,
+        hemiSky: 0x38bdf8,
+        hemiGround: 0x0f172a,
+        hemiInt: 0.45,
+        sunColor: 0x93c5fd,
+        sunInt: 0.38,
+        sunPos: [-18, 28, -18],
+        nightGlow: 1.0
+      }
+    };
+
+    // 全域狀態管理
+    const appState = {
+      timeOfDay: 'noon',
+      showBadges: true,
+      showPins: true,
+      showRoutes: true,
+      isPaused: false,
+      isAerialView: true,
+      activeZoneId: null,
+      isJournalOpen: false
+    };
+
+    // =========================================================================
+    // 2. Three.js 場景、相機、控制器與光影初始化
+    // =========================================================================
+    let scene, camera, renderer, controls;
+    let hemiLight, sunLight, waterMesh;
+    let dynamicPlayers = [];
+    let windmills = [];
+    let sailboats = [];
+    let pinMeshes = [];
+    let routeGroup = new THREE.Group();
+    let nightLightMaterials = [];
+    let stadiumPointLights = [];
+
+    // 相機平滑飛行動畫目標
+    const INITIAL_CAM_POS = new THREE.Vector3(26, 24, 28);
+    const INITIAL_TARGET = new THREE.Vector3(0, 0.5, 1.5);
+    let camTransition = {
+      active: false,
+      targetPos: INITIAL_CAM_POS.clone(),
+      targetLookAt: INITIAL_TARGET.clone()
+    };
+
+    function initScene() {
+      const container = document.getElementById('canvas-container');
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(TIME_PRESETS.noon.bg);
+      scene.fog = new THREE.FogExp2(TIME_PRESETS.noon.fog, 0.0085);
+
+      camera = new THREE.PerspectiveCamera(36, window.innerWidth / window.innerHeight, 0.5, 250);
+      camera.position.copy(INITIAL_CAM_POS);
+
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.outputEncoding = THREE.sRGBEncoding;
+      container.appendChild(renderer.domElement);
+
+      // OrbitControls：支援拖曳旋轉、滾輪縮放、平移
+      controls = new THREE.OrbitControls(camera, renderer.domElement);
+      controls.target.copy(INITIAL_TARGET);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.06;
+      controls.maxPolarAngle = Math.PI / 2.15; // 防止視角穿入海面下
+      controls.minPolarAngle = 0.25;
+      controls.minDistance = 10;
+      controls.maxDistance = 68;
+      controls.addEventListener('start', () => {
+        // 使用者手動拖曳時取消自動飛行，並取消鳥瞰按鈕高亮
+        camTransition.active = false;
+        if (appState.isAerialView) {
+          appState.isAerialView = false;
+          document.getElementById('btnAerialView').classList.remove('is-active');
+        }
+      });
+
+      // 燈光系統
+      hemiLight = new THREE.HemisphereLight(TIME_PRESETS.noon.hemiSky, TIME_PRESETS.noon.hemiGround, TIME_PRESETS.noon.hemiInt);
+      scene.add(hemiLight);
+
+      sunLight = new THREE.DirectionalLight(TIME_PRESETS.noon.sunColor, TIME_PRESETS.noon.sunInt);
+      sunLight.position.set(...TIME_PRESETS.noon.sunPos);
+      sunLight.castShadow = true;
+      sunLight.shadow.mapSize.width = 2048;
+      sunLight.shadow.mapSize.height = 2048;
+      sunLight.shadow.camera.near = 5;
+      sunLight.shadow.camera.far = 110;
+      const d = 32;
+      sunLight.shadow.camera.left = -d;
+      sunLight.shadow.camera.right = d;
+      sunLight.shadow.camera.top = d;
+      sunLight.shadow.camera.bottom = -d;
+      sunLight.shadow.bias = -0.0005;
+      scene.add(sunLight);
+
+      // 建立微縮世界各個元素
+      buildOceanAndHills();
+      buildMainIslandAndZones();
+      buildSurroundingIslets();
+      buildZonePinsAndRoutes();
+      buildBadgeDOM();
+      renderJournalList();
+
+      window.addEventListener('resize', onWindowResize);
+    }
+
+    // =========================================================================
+    // 3. 建立海面、背景低多邊形山丘與零星小屋
+    // =========================================================================
+    function buildOceanAndHills() {
+      // 碧藍色微波動海面
+      const waterGeo = new THREE.PlaneGeometry(260, 260, 48, 48);
+      waterGeo.rotateX(-Math.PI / 2);
+      const waterMat = new THREE.MeshStandardMaterial({
+        color: TIME_PRESETS.noon.water,
+        roughness: 0.35,
+        metalness: 0.08,
+        flatShading: true
+      });
+      waterMesh = new THREE.Mesh(waterGeo, waterMat);
+      waterMesh.receiveShadow = true;
+      scene.add(waterMesh);
+
+      // 背景遠處柔和草綠色山坡環繞 (對齊參考圖上方與兩側背景山丘)
+      const hillColors = [0xc2d5a8, 0xb5c99a, 0xd4e0b8];
+      const hillConfigs = [
+        { x: -35, z: -48, r: 26, h: 12 },
+        { x: 0, z: -54, r: 32, h: 15 },
+        { x: 38, z: -46, r: 28, h: 13 },
+        { x: -55, z: -18, r: 24, h: 10 },
+        { x: 56, z: -15, r: 25, h: 11 }
+      ];
+
+      hillConfigs.forEach((cfg, idx) => {
+        const coneGeo = new THREE.ConeGeometry(cfg.r, cfg.h, 9);
+        const coneMat = new THREE.MeshStandardMaterial({
+          color: hillColors[idx % hillColors.length],
+          flatShading: true,
+          roughness: 0.9
+        });
+        const hill = new THREE.Mesh(coneGeo, coneMat);
+        hill.position.set(cfg.x, cfg.h / 2 - 0.5, cfg.z);
+        hill.rotation.y = idx * 0.8;
+        hill.receiveShadow = true;
+        scene.add(hill);
+
+        // 在山坡上點綴低多邊形針葉樹與迷你彩色小屋
+        for (let t = 0; t < 6; t++) {
+          const angle = (t / 6) * Math.PI * 2 + idx;
+          const dist = cfg.r * (0.45 + (t % 3) * 0.14);
+          const tx = cfg.x + Math.cos(angle) * dist;
+          const tz = cfg.z + Math.sin(angle) * dist;
+          const ty = cfg.h * (1 - dist / cfg.r) * 0.72;
+          if (ty > 0.5) {
+            const tree = createLowPolyTree(0.85 + (t % 2) * 0.35);
+            tree.position.set(tx, ty, tz);
+            scene.add(tree);
+          }
+        }
+        if (idx < 3) {
+          const house = createMiniHouse(idx === 1 ? 0xf97316 : 0x38bdf8);
+          house.position.set(cfg.x + 3, cfg.h * 0.35, cfg.z + cfg.r * 0.48);
+          scene.add(house);
+        }
+      });
+    }
+
+    // =========================================================================
+    // 4. 建立四大籃球主題六角形浮島與細節建築
+    // =========================================================================
+    function createHexPlatform(x, z, radius, height, topColor, rimColor, sideColor) {
+      const group = new THREE.Group();
+      group.position.set(x, 0, z);
+
+      // 沙色/米白底座
+      const baseGeo = new THREE.CylinderGeometry(radius * 1.03, radius * 1.06, height * 0.55, 6);
+      const baseMat = new THREE.MeshStandardMaterial({ color: sideColor, flatShading: true, roughness: 0.85 });
+      const baseMesh = new THREE.Mesh(baseGeo, baseMat);
+      baseMesh.position.y = height * 0.275;
+      baseMesh.castShadow = true;
+      baseMesh.receiveShadow = true;
+      group.add(baseMesh);
+
+      // 彩色外圍邊框層 (呼應參考圖的陶土橘/藍綠多邊形島緣)
+      const rimGeo = new THREE.CylinderGeometry(radius, radius * 1.02, height * 0.45, 6);
+      const rimMat = new THREE.MeshStandardMaterial({ color: rimColor, flatShading: true, roughness: 0.7 });
+      const rimMesh = new THREE.Mesh(rimGeo, rimMat);
+      rimMesh.position.y = height * 0.72;
+      rimMesh.castShadow = true;
+      rimMesh.receiveShadow = true;
+      group.add(rimMesh);
+
+      // 頂部主地面層
+      const topGeo = new THREE.CylinderGeometry(radius * 0.91, radius * 0.91, 0.14, 6);
+      const topMat = new THREE.MeshStandardMaterial({ color: topColor, flatShading: true, roughness: 0.65 });
+      const topMesh = new THREE.Mesh(topGeo, topMat);
+      topMesh.position.y = height * 0.95;
+      topMesh.receiveShadow = true;
+      group.add(topMesh);
+
+      return group;
+    }
+
+    function createBasketballHoop(scale = 1, rimHex = 0xf97316) {
+      const hoop = new THREE.Group();
+      const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4 });
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 2.1, 8), poleMat);
+      pole.position.y = 1.05;
+      pole.castShadow = true;
+      hoop.add(pole);
+
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.65), poleMat);
+      arm.position.set(0, 1.95, 0.3);
+      hoop.add(arm);
+
+      const boardMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2 });
+      const board = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.85, 0.08), boardMat);
+      board.position.set(0, 1.95, 0.62);
+      board.castShadow = true;
+      hoop.add(board);
+
+      // 籃板內框橘線
+      const innerRect = new THREE.Mesh(
+        new THREE.BoxGeometry(0.55, 0.35, 0.1),
+        new THREE.MeshBasicMaterial({ color: rimHex })
+      );
+      innerRect.position.set(0, 1.86, 0.62);
+      hoop.add(innerRect);
+
+      // 籃框
+      const rim = new THREE.Mesh(
+        new THREE.TorusGeometry(0.25, 0.035, 8, 20),
+        new THREE.MeshStandardMaterial({ color: rimHex, roughness: 0.3 })
+      );
+      rim.rotation.x = Math.PI / 2;
+      rim.position.set(0, 1.72, 0.92);
+      hoop.add(rim);
+
+      hoop.scale.setScalar(scale);
+      return hoop;
+    }
+
+    function createLowPolyPlayer(jerseyColor, skinColor = 0xffedd5, actionType = 'dribble') {
+      const player = new THREE.Group();
+
+      // 身體 (球衣)
+      const bodyMat = new THREE.MeshStandardMaterial({ color: jerseyColor, flatShading: true });
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.55, 7), bodyMat);
+      body.position.y = 0.45;
+      body.castShadow = true;
+      player.add(body);
+
+      // 頭部
+      const headMat = new THREE.MeshStandardMaterial({ color: skinColor, flatShading: true });
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 8, 8), headMat);
+      head.position.y = 0.88;
+      head.castShadow = true;
+      player.add(head);
+
+      // 迷你籃球
+      const ballMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.4 });
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 8), ballMat);
+      ball.position.set(0.26, 0.35, 0.18);
+      player.add(ball);
+
+      dynamicPlayers.push({
+        group: player,
+        ball: ball,
+        baseY: 0,
+        phase: Math.random() * Math.PI * 2,
+        actionType
+      });
+
+      return player;
+    }
+
+    function buildMainIslandAndZones() {
+      // -----------------------------------------------------------------------
+      // 01 中央競技主場館 (ARENA CORE) - 位於 (0, 0, 0.5)
+      // -----------------------------------------------------------------------
+      const arenaIsland = createHexPlatform(0, 0.5, 8.6, 1.25, 0xf5ebe0, 0xe07a5f, 0xe6ccb2);
+      scene.add(arenaIsland);
+
+      // 場館主體雙層階梯看台與木紋球場
+      const floor = new THREE.Mesh(
+        new THREE.BoxGeometry(7.6, 0.15, 4.6),
+        new THREE.MeshStandardMaterial({ color: 0xd99b52, roughness: 0.5 })
+      );
+      floor.position.set(0, 1.26, 0.5);
+      floor.receiveShadow = true;
+      scene.add(floor);
+
+      // 白色球場標線
+      const courtLines = new THREE.Mesh(
+        new THREE.RingGeometry(0.75, 0.85, 24),
+        new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide })
+      );
+      courtLines.rotation.x = -Math.PI / 2;
+      courtLines.position.set(0, 1.35, 0.5);
+      scene.add(courtLines);
+
+      // 兩側半露天圓頂拱門結構 + 觀眾席
+      const archMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, flatShading: true, roughness: 0.3 });
+      const orangeTrimMat = new THREE.MeshStandardMaterial({ color: 0xf97316, flatShading: true });
+
+      [-1, 1].forEach(side => {
+        // 階梯看台
+        const stand = new THREE.Mesh(
+          new THREE.BoxGeometry(6.8, 0.95, 1.15),
+          new THREE.MeshStandardMaterial({ color: 0x334155, flatShading: true })
+        );
+        stand.position.set(0, 1.65, 0.5 + side * 2.85);
+        stand.castShadow = true;
+        scene.add(stand);
+
+        // 拱形屋頂肋條
+        const arch = new THREE.Mesh(new THREE.TorusGeometry(3.8, 0.22, 8, 20, Math.PI), archMat);
+        arch.position.set(side * 2.4, 1.3, 0.5);
+        arch.rotation.y = Math.PI / 2;
+        arch.castShadow = true;
+        scene.add(arch);
+
+        // 場館兩側籃框
+        const hoop = createBasketballHoop(0.72, 0xf97316);
+        hoop.position.set(side * 3.55, 1.32, 0.5);
+        hoop.rotation.y = side === 1 ? -Math.PI / 2 : Math.PI / 2;
+        scene.add(hoop);
+      });
+
+      // 中央懸吊四面計分板
+      const scoreboardMat = new THREE.MeshStandardMaterial({
+        color: 0x1e293b,
+        emissive: 0xf97316,
+        emissiveIntensity: 0.25
+      });
+      nightLightMaterials.push(scoreboardMat);
+      const scoreboard = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.85, 1.4), scoreboardMat);
+      scoreboard.position.set(0, 4.35, 0.5);
+      scene.add(scoreboard);
+
+      // 場館內動態球員
+      const p1 = createLowPolyPlayer(0xf97316, 0xffedd5, 'shoot');
+      p1.position.set(-1.5, 1.32, 0.2);
+      dynamicPlayers[dynamicPlayers.length - 1].baseY = 1.32;
+      scene.add(p1);
+
+      const p2 = createLowPolyPlayer(0x3b82f6, 0xfde68a, 'dribble');
+      p2.position.set(1.6, 1.32, 0.9);
+      dynamicPlayers[dynamicPlayers.length - 1].baseY = 1.32;
+      scene.add(p2);
+
+      // -----------------------------------------------------------------------
+      // 02 街頭鬥牛聖地 (3X3 STREET COURT) - 位於 (11.5, 0, 4.5)
+      // -----------------------------------------------------------------------
+      const streetIsland = createHexPlatform(11.5, 4.5, 6.2, 1.05, 0x3b82f6, 0x1e293b, 0xddbea9);
+      scene.add(streetIsland);
+
+      // 橘藍撞色街頭地坪
+      const streetCourt = new THREE.Mesh(
+        new THREE.BoxGeometry(5.6, 0.12, 4.2),
+        new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.6 })
+      );
+      streetCourt.position.set(11.5, 1.05, 4.8);
+      streetCourt.receiveShadow = true;
+      scene.add(streetCourt);
+
+      const streetPaint = new THREE.Mesh(
+        new THREE.BoxGeometry(2.1, 0.14, 2.0),
+        new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.5 })
+      );
+      streetPaint.position.set(13.1, 1.05, 4.8);
+      scene.add(streetPaint);
+
+      // 塗鴉貨櫃屋 (雙層堆疊色彩貨櫃)
+      const c1 = new THREE.Mesh(
+        new THREE.BoxGeometry(2.6, 1.15, 1.2),
+        new THREE.MeshStandardMaterial({ color: 0xf59e0b, flatShading: true })
+      );
+      c1.position.set(10.2, 1.62, 2.1);
+      c1.rotation.y = 0.25;
+      c1.castShadow = true;
+      scene.add(c1);
+
+      const c2 = new THREE.Mesh(
+        new THREE.BoxGeometry(2.1, 1.05, 1.1),
+        new THREE.MeshStandardMaterial({ color: 0xec4899, flatShading: true })
+      );
+      c2.position.set(10.5, 2.7, 2.15);
+      c2.rotation.y = -0.15;
+      c2.castShadow = true;
+      scene.add(c2);
+
+      // 街頭籃框 + 夜間探照燈柱
+      const streetHoop = createBasketballHoop(0.75, 0x38bdf8);
+      streetHoop.position.set(14.1, 1.08, 4.8);
+      streetHoop.rotation.y = -Math.PI / 2;
+      scene.add(streetHoop);
+
+      createFloodlight(8.8, 1.05, 6.4);
+      createFloodlight(13.8, 1.05, 2.3);
+
+      // 街頭鬥牛球員
+      const sp1 = createLowPolyPlayer(0xef4444, 0xffedd5, 'shoot');
+      sp1.position.set(12.2, 1.1, 4.5);
+      dynamicPlayers[dynamicPlayers.length - 1].baseY = 1.1;
+      scene.add(sp1);
+
+      const sp2 = createLowPolyPlayer(0xfacc15, 0xd97706, 'dribble');
+      sp2.position.set(10.8, 1.1, 5.2);
+      dynamicPlayers[dynamicPlayers.length - 1].baseY = 1.1;
+      scene.add(sp2);
+
+      // -----------------------------------------------------------------------
+      // 03 體能與投籃訓練營 (TRAINING LAB) - 位於 (-11.2, 0, -3.5)
+      // -----------------------------------------------------------------------
+      const trainIsland = createHexPlatform(-11.2, -3.5, 6.2, 1.05, 0xa3b18a, 0x588157, 0xddbea9);
+      scene.add(trainIsland);
+
+      // 半場投籃熱區練習區
+      const halfCourt = new THREE.Mesh(
+        new THREE.BoxGeometry(4.5, 0.12, 4.2),
+        new THREE.MeshStandardMaterial({ color: 0xd4a373, roughness: 0.6 })
+      );
+      halfCourt.position.set(-12.2, 1.05, -3.5);
+      halfCourt.receiveShadow = true;
+      scene.add(halfCourt);
+
+      // 三分投籃熱區圓點標記
+      const hotSpots = [
+        [-11.2, -5.0], [-10.5, -3.5], [-11.2, -2.0]
+      ];
+      hotSpots.forEach(([hx, hz]) => {
+        const spot = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.32, 0.32, 0.15, 12),
+          new THREE.MeshBasicMaterial({ color: 0xef4444 })
+        );
+        spot.position.set(hx, 1.06, hz);
+        scene.add(spot);
+      });
+
+      const trainHoop = createBasketballHoop(0.75, 0x10b981);
+      trainHoop.position.set(-14.2, 1.08, -3.5);
+      trainHoop.rotation.y = Math.PI / 2;
+      scene.add(trainHoop);
+
+      // 敏捷梯與體能訓練架
+      for (let i = 0; i < 6; i++) {
+        const rung = new THREE.Mesh(
+          new THREE.BoxGeometry(0.12, 0.06, 0.9),
+          new THREE.MeshBasicMaterial({ color: 0xfacc15 })
+        );
+        rung.position.set(-9.2 + i * 0.42, 1.08, -2.2);
+        scene.add(rung);
+      }
+
+      // 訓練營球員與針葉樹
+      const tp1 = createLowPolyPlayer(0x10b981, 0xffedd5, 'shoot');
+      tp1.position.set(-11.2, 1.1, -3.5);
+      dynamicPlayers[dynamicPlayers.length - 1].baseY = 1.1;
+      scene.add(tp1);
+
+      const treeT1 = createLowPolyTree(1.0);
+      treeT1.position.set(-8.5, 1.05, -5.5);
+      scene.add(treeT1);
+
+      // -----------------------------------------------------------------------
+      // 04 裝備補給與休息站 (GEAR & LOUNGE) - 位於 (1.5, 0, 12.2)
+      // -----------------------------------------------------------------------
+      const loungeIsland = createHexPlatform(1.5, 12.2, 5.6, 1.0, 0xfaedcd, 0xd4a373, 0xe6ccb2);
+      scene.add(loungeIsland);
+
+      // 球鞋展示貨櫃精品店
+      const shoeShop = new THREE.Mesh(
+        new THREE.BoxGeometry(3.2, 1.45, 1.8),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b, flatShading: true })
+      );
+      shoeShop.position.set(0.5, 1.72, 11.2);
+      shoeShop.castShadow = true;
+      scene.add(shoeShop);
+
+      // 橘色屋頂招牌燈箱
+      const shopSign = new THREE.Mesh(
+        new THREE.BoxGeometry(2.6, 0.42, 0.35),
+        new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xf97316, emissiveIntensity: 0.4 })
+      );
+      nightLightMaterials.push(shopSign.material);
+      shopSign.position.set(0.5, 2.65, 11.9);
+      scene.add(shopSign);
+
+      // 兩組海景遮陽傘休息區
+      [
+        [3.4, 12.6],
+        [1.8, 14.1]
+      ].forEach(([ux, uz], i) => {
+        const pole = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.05, 0.05, 1.4, 6),
+          new THREE.MeshStandardMaterial({ color: 0xffffff })
+        );
+        pole.position.set(ux, 1.65, uz);
+        scene.add(pole);
+
+        const umbrella = new THREE.Mesh(
+          new THREE.ConeGeometry(0.95, 0.45, 8),
+          new THREE.MeshStandardMaterial({ color: i === 0 ? 0xf97316 : 0x0ea5e9, flatShading: true })
+        );
+        umbrella.position.set(ux, 2.35, uz);
+        umbrella.castShadow = true;
+        scene.add(umbrella);
+      });
+
+      // 海邊觀景木棧道
+      const pier = new THREE.Mesh(
+        new THREE.BoxGeometry(1.6, 0.18, 2.8),
+        new THREE.MeshStandardMaterial({ color: 0xb08968, flatShading: true })
+      );
+      pier.position.set(4.5, 0.55, 14.5);
+      pier.rotation.y = 0.45;
+      pier.receiveShadow = true;
+      scene.add(pier);
+
+      // -----------------------------------------------------------------------
+      // 島嶼之間的木棧橋樑連接 (形成完整群島動線)
+      // -----------------------------------------------------------------------
+      createBridge(new THREE.Vector3(5.8, 0.85, 2.5), new THREE.Vector3(7.6, 0.85, 3.2));
+      createBridge(new THREE.Vector3(-5.8, 0.85, -1.6), new THREE.Vector3(-7.4, 0.85, -2.2));
+      createBridge(new THREE.Vector3(0.7, 0.85, 6.8), new THREE.Vector3(1.1, 0.85, 8.4));
+    }
+
+    function createBridge(p1, p2) {
+      const dist = p1.distanceTo(p2);
+      const mid = new THREE.Vector3().addVectors(p1, p2).multiplyScalar(0.5);
+      const bridge = new THREE.Mesh(
+        new THREE.BoxGeometry(1.4, 0.2, dist + 0.8),
+        new THREE.MeshStandardMaterial({ color: 0xd4a373, flatShading: true })
+      );
+      bridge.position.copy(mid);
+      bridge.lookAt(p2);
+      bridge.castShadow = true;
+      bridge.receiveShadow = true;
+      scene.add(bridge);
+    }
+
+    function createFloodlight(x, y, z) {
+      const group = new THREE.Group();
+      group.position.set(x, y, z);
+
+      const pole = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.06, 0.08, 3.2, 6),
+        new THREE.MeshStandardMaterial({ color: 0x475569 })
+      );
+      pole.position.y = 1.6;
+      group.add(pole);
+
+      const lampMat = new THREE.MeshStandardMaterial({
+        color: 0xfef08a,
+        emissive: 0xfef08a,
+        emissiveIntensity: 0.2
+      });
+      nightLightMaterials.push(lampMat);
+
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.35, 0.25), lampMat);
+      head.position.set(0, 3.2, 0);
+      group.add(head);
+
+      const ptLight = new THREE.PointLight(0xfef08a, 0, 14);
+      ptLight.position.set(0, 3.0, 0);
+      group.add(ptLight);
+      stadiumPointLights.push(ptLight);
+
+      scene.add(group);
+    }
+
+    // =========================================================================
+    // 5. 建立周邊裝飾小離島、風車、燈塔、針葉樹與漂浮帆船
+    // =========================================================================
+    function createLowPolyTree(scale = 1) {
+      const tree = new THREE.Group();
+      const trunk = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.1, 0.14, 0.6, 5),
+        new THREE.MeshStandardMaterial({ color: 0x7f5539, flatShading: true })
+      );
+      trunk.position.y = 0.3;
+      tree.add(trunk);
+
+      const leafColors = [0x6a994e, 0x386641, 0xa7c957];
+      for (let i = 0; i < 3; i++) {
+        const cone = new THREE.Mesh(
+          new THREE.ConeGeometry(0.65 - i * 0.14, 0.9, 6),
+          new THREE.MeshStandardMaterial({ color: leafColors[i], flatShading: true })
+        );
+        cone.position.y = 0.8 + i * 0.52;
+        cone.castShadow = true;
+        tree.add(cone);
+      }
+      tree.scale.setScalar(scale);
+      return tree;
+    }
+
+    function createMiniHouse(roofColor = 0xf97316) {
+      const house = new THREE.Group();
+      const wall = new THREE.Mesh(
+        new THREE.BoxGeometry(0.9, 0.7, 0.8),
+        new THREE.MeshStandardMaterial({ color: 0xfffbeb, flatShading: true })
+      );
+      wall.position.y = 0.35;
+      house.add(wall);
+
+      const roof = new THREE.Mesh(
+        new THREE.ConeGeometry(0.75, 0.55, 4),
+        new THREE.MeshStandardMaterial({ color: roofColor, flatShading: true })
+      );
+      roof.position.y = 0.95;
+      roof.rotation.y = Math.PI / 4;
+      house.add(roof);
+      return house;
+    }
+
+    function buildSurroundingIslets() {
+      // 1. 風車小島 (參考圖左後方風車島)
+      const windIsland = createHexPlatform(-13.5, -15.5, 3.6, 0.7, 0xcce3de, 0xa4c3b2, 0xe6ccb2);
+      scene.add(windIsland);
+
+      [-14.3, -12.6].forEach((wx, idx) => {
+        const wz = -15.2 - idx * 0.8;
+        const tower = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.12, 0.22, 2.8, 6),
+          new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true })
+        );
+        tower.position.set(wx, 2.1, wz);
+        scene.add(tower);
+
+        const rotor = new THREE.Group();
+        rotor.position.set(wx, 3.45, wz + 0.18);
+        for (let b = 0; b < 3; b++) {
+          const blade = new THREE.Mesh(
+            new THREE.BoxGeometry(0.14, 1.15, 0.04),
+            new THREE.MeshStandardMaterial({ color: 0xf8fafc })
+          );
+          blade.position.y = 0.55;
+          const pivot = new THREE.Group();
+          pivot.rotation.z = (b * Math.PI * 2) / 3;
+          pivot.add(blade);
+          rotor.add(pivot);
+        }
+        scene.add(rotor);
+        windmills.push(rotor);
+      });
+
+      // 2. 左前沙洲礁石島 (呼應參考圖左下角沙洲石頭島)
+      const sandIsland = createHexPlatform(-12.5, 11.5, 3.4, 0.55, 0xe6ccb2, 0xddb892, 0xede0d4);
+      scene.add(sandIsland);
+
+      [
+        [-12.8, 11.2, 0.85],
+        [-11.8, 12.0, 0.6],
+        [-13.2, 12.2, 0.5]
+      ].forEach(([rx, rz, rr]) => {
+        const rock = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(rr, 0),
+          new THREE.MeshStandardMaterial({ color: 0x9c8978, flatShading: true })
+        );
+        rock.position.set(rx, 0.75, rz);
+        rock.castShadow = true;
+        scene.add(rock);
+      });
+
+      // 3. 右後方燈塔與森林小島
+      const forestIsland = createHexPlatform(13.5, -11.5, 4.4, 0.85, 0xa7c957, 0x6a994e, 0xe6ccb2);
+      scene.add(forestIsland);
+
+      for (let i = 0; i < 6; i++) {
+        const ang = (i / 6) * Math.PI * 2;
+        const tree = createLowPolyTree(0.85 + (i % 2) * 0.25);
+        tree.position.set(13.5 + Math.cos(ang) * 2.1, 0.85, -11.5 + Math.sin(ang) * 2.1);
+        scene.add(tree);
+      }
+
+      // 燈塔
+      const lighthouse = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.28, 0.45, 2.4, 8),
+        new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true })
+      );
+      lighthouse.position.set(13.5, 2.0, -11.5);
+      scene.add(lighthouse);
+
+      const lhTop = new THREE.Mesh(
+        new THREE.ConeGeometry(0.38, 0.6, 8),
+        new THREE.MeshStandardMaterial({ color: 0xea580c, flatShading: true })
+      );
+      lhTop.position.set(13.5, 3.5, -11.5);
+      scene.add(lhTop);
+
+      // 4. 海面上緩慢航行的低多邊形小帆船
+      const boatCoords = [
+        { cx: -6, cz: 15, radius: 4.5, speed: 0.25, color: 0xf97316 },
+        { cx: 16, cz: -3, radius: 3.8, speed: -0.22, color: 0xffffff },
+        { cx: -17, cz: 2, radius: 4.0, speed: 0.18, color: 0xfacc15 }
+      ];
+
+      boatCoords.forEach((b, idx) => {
+        const boat = new THREE.Group();
+        const hull = new THREE.Mesh(
+          new THREE.BoxGeometry(0.55, 0.25, 1.2),
+          new THREE.MeshStandardMaterial({ color: 0x7f5539, flatShading: true })
+        );
+        hull.position.y = 0.12;
+        boat.add(hull);
+
+        const sail = new THREE.Mesh(
+          new THREE.ConeGeometry(0.55, 1.25, 3),
+          new THREE.MeshStandardMaterial({ color: b.color, flatShading: true })
+        );
+        sail.position.set(0, 0.82, 0);
+        boat.add(sail);
+
+        scene.add(boat);
+        sailboats.push({ group: boat, ...b, angle: idx * 2.1 });
+      });
+    }
+
+    // =========================================================================
+    // 6. 建立 3D 跳動定位針 (地標) 與 分區連線發光虛線 (協作線)
+    // =========================================================================
+    function buildZonePinsAndRoutes() {
+      // 3D 跳動定位針
+      ZONES_DATA.forEach((zone, idx) => {
+        const pinGroup = new THREE.Group();
+        pinGroup.position.set(zone.pos.x, zone.pos.y + 1.8, zone.pos.z);
+
+        const cone = new THREE.Mesh(
+          new THREE.ConeGeometry(0.32, 0.7, 6),
+          new THREE.MeshStandardMaterial({ color: zone.pinColor, emissive: zone.pinColor, emissiveIntensity: 0.3 })
+        );
+        cone.rotation.x = Math.PI;
+        cone.position.y = 0.35;
+        pinGroup.add(cone);
+
+        const sphere = new THREE.Mesh(
+          new THREE.SphereGeometry(0.34, 10, 10),
+          new THREE.MeshStandardMaterial({ color: zone.pinColor, emissive: zone.pinColor, emissiveIntensity: 0.3 })
+        );
+        sphere.position.y = 0.72;
+        pinGroup.add(sphere);
+
+        scene.add(pinGroup);
+        pinMeshes.push({ group: pinGroup, baseY: zone.pos.y + 1.8, phase: idx * 1.3 });
+      });
+
+      // 分區之間的協作路徑虛線
+      const connections = [
+        [ZONES_DATA[0].pos, ZONES_DATA[1].pos],
+        [ZONES_DATA[0].pos, ZONES_DATA[2].pos],
+        [ZONES_DATA[0].pos, ZONES_DATA[3].pos]
+      ];
+
+      connections.forEach(([start, end]) => {
+        const mid = new THREE.Vector3().addVectors(start, end).multiplyScalar(0.5);
+        mid.y += 2.2;
+        const curve = new THREE.QuadraticBezierCurve3(
+          new THREE.Vector3(start.x, start.y + 0.6, start.z),
+          mid,
+          new THREE.Vector3(end.x, end.y + 0.6, end.z)
+        );
+        const points = curve.getPoints(28);
+        const geometry = new THREE.BufferGeometry().setFromPoints(points);
+        const material = new THREE.LineDashedMaterial({
+          color: 0xffffff,
+          dashSize: 0.45,
+          gapSize: 0.25,
+          transparent: true,
+          opacity: 0.85
+        });
+        const line = new THREE.Line(geometry, material);
+        line.computeLineDistances();
+        routeGroup.add(line);
+      });
+
+      scene.add(routeGroup);
+    }
+
+    // =========================================================================
+    // 7. 懸浮白色膠囊名牌 (3D 座標即時投影至 2D 畫面)
+    // =========================================================================
+    const badgeElements = {};
+
+    function buildBadgeDOM() {
+      const layer = document.getElementById('badges-layer');
+      layer.innerHTML = '';
+
+      ZONES_DATA.forEach(zone => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'island-badge';
+        btn.dataset.zoneId = zone.id;
+        btn.innerHTML = `
+          <span class="badge-num">${zone.num}</span>
+          <span class="badge-title">${zone.title}</span>
+          ${zone.stamped ? '<span class="badge-check">✓</span>' : ''}
+        `;
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          focusOnZone(zone.id);
+        });
+        layer.appendChild(btn);
+        badgeElements[zone.id] = btn;
+      });
+    }
+
+    function updateBadgesPosition() {
+      const layer = document.getElementById('badges-layer');
+      if (!appState.showBadges) {
+        layer.style.display = 'none';
+        return;
+      }
+      layer.style.display = 'block';
+
+      const widthHalf = window.innerWidth / 2;
+      const heightHalf = window.innerHeight / 2;
+
+      ZONES_DATA.forEach(zone => {
+        const el = badgeElements[zone.id];
+        if (!el) return;
+
+        // 名牌錨點高於地標一點
+        const anchor = new THREE.Vector3(zone.pos.x, zone.pos.y + (appState.showPins ? 3.1 : 1.8), zone.pos.z);
+        anchor.project(camera);
+
+        // 若在相機後方則隱藏
+        if (anchor.z > 1) {
+          el.style.opacity = '0';
+          el.style.pointerEvents = 'none';
+        } else {
+          const x = (anchor.x * widthHalf) + widthHalf;
+          const y = -(anchor.y * heightHalf) + heightHalf;
+          el.style.left = `${x}px`;
+          el.style.top = `${y}px`;
+          el.style.opacity = '1';
+          el.style.pointerEvents = 'auto';
+        }
+
+        el.classList.toggle('is-active', appState.activeZoneId === zone.id);
+      });
+    }
+
+    // =========================================================================
+    // 8. 鏡頭聚焦、分區詳情卡與探索日誌互動
+    // =========================================================================
+    function focusOnZone(zoneId) {
+      const zone = ZONES_DATA.find(z => z.id === zoneId);
+      if (!zone) return;
+
+      appState.activeZoneId = zone.id;
+      appState.isAerialView = false;
+      document.getElementById('btnAerialView').classList.remove('is-active');
+
+      // 設定相機平滑飛行目標
+      camTransition.targetLookAt.copy(zone.pos);
+      camTransition.targetPos.copy(zone.pos).add(zone.cameraOffset);
+      camTransition.active = true;
+
+      // 更新右下角狀態列
+      document.getElementById('statusIndicatorText').textContent = `目前聚焦：${zone.num} ${zone.title}`;
+
+      // 填充並顯示底部分區介紹卡片
+      document.getElementById('detailZoneNum').textContent = zone.num;
+      document.getElementById('detailZoneEng').textContent = zone.eng;
+      document.getElementById('detailZoneTitle').textContent = zone.title;
+      document.getElementById('detailZoneDesc').textContent = zone.desc;
+
+      const tagsBox = document.getElementById('detailZoneTags');
+      tagsBox.innerHTML = zone.tags.map(tag =>
+        `<span class="px-2.5 py-1 rounded-full bg-stone-200/80 text-stone-700 text-[11px] font-bold"># ${tag}</span>`
+      ).join('');
+
+      updateStampButtonUI(zone);
+      document.getElementById('zoneDetailCard').classList.remove('hidden');
+      renderJournalList();
+    }
+
+    function flyToAerialView() {
+      appState.activeZoneId = null;
+      appState.isAerialView = true;
+      document.getElementById('btnAerialView').classList.add('is-active');
+      document.getElementById('zoneDetailCard').classList.add('hidden');
+      document.getElementById('statusIndicatorText').textContent = '目前視角：全島高空鳥瞰';
+
+      camTransition.targetPos.copy(INITIAL_CAM_POS);
+      camTransition.targetLookAt.copy(INITIAL_TARGET);
+      camTransition.active = true;
+      renderJournalList();
+    }
+
+    function updateStampButtonUI(zone) {
+      const btn = document.getElementById('btnStampZone');
+      const txt = document.getElementById('btnStampText');
+      if (zone.stamped) {
+        btn.className = 'flex-1 py-2 px-3 rounded-xl bg-emerald-600 text-white font-extrabold text-xs shadow-md transition flex items-center justify-center gap-1.5';
+        txt.textContent = '已完成此球場集章 ✓';
+      } else {
+        btn.className = 'flex-1 py-2 px-3 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-extrabold text-xs shadow-md shadow-orange-500/20 transition flex items-center justify-center gap-1.5';
+        txt.textContent = '完成此球場打卡集章';
+      }
+    }
+
+    function renderJournalList() {
+      const list = document.getElementById('journalList');
+      const stampedCount = ZONES_DATA.filter(z => z.stamped).length;
+      document.getElementById('stampProgressBadge').textContent = `${stampedCount} / ${ZONES_DATA.length} 已打卡`;
+      document.getElementById('stampProgressBar').style.width = `${(stampedCount / ZONES_DATA.length) * 100}%`;
+
+      list.innerHTML = ZONES_DATA.map(zone => {
+        const isCurrent = appState.activeZoneId === zone.id;
+        return `
+          <div data-journal-zone="${zone.id}"
+            class="p-3 rounded-2xl border transition cursor-pointer ${
+              isCurrent
+                ? 'bg-orange-50/95 border-orange-400 shadow-sm'
+                : 'bg-white/75 hover:bg-white border-stone-200/80'
+            }">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <span class="text-xs font-black text-orange-600">${zone.num}</span>
+                <span class="text-sm font-extrabold text-stone-800">${zone.title}</span>
+              </div>
+              <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
+                zone.stamped
+                  ? 'bg-emerald-100 text-emerald-700'
+                  : 'bg-stone-200 text-stone-500'
+              }">
+                ${zone.stamped ? '已集章 ✓' : '未探索'}
+              </span>
+            </div>
+            <p class="text-[11px] text-stone-500 mt-1 line-clamp-2 leading-relaxed">${zone.desc}</p>
+          </div>
+        `;
+      }).join('');
+
+      document.querySelectorAll('[data-journal-zone]').forEach(card => {
+        card.addEventListener('click', () => {
+          focusOnZone(card.dataset.journalZone);
+        });
+      });
+    }
+
+    // =========================================================================
+    // 9. 時段光影切換邏輯
+    // =========================================================================
+    function applyTimeOfDay(timeKey) {
+      const preset = TIME_PRESETS[timeKey];
+      if (!preset) return;
+      appState.timeOfDay = timeKey;
+
+      scene.background.setHex(preset.bg);
+      scene.fog.color.setHex(preset.fog);
+      waterMesh.material.color.setHex(preset.water);
+
+      hemiLight.color.setHex(preset.hemiSky);
+      hemiLight.groundColor.setHex(preset.hemiGround);
+      hemiLight.intensity = preset.hemiInt;
+
+      sunLight.color.setHex(preset.sunColor);
+      sunLight.intensity = preset.sunInt;
+      sunLight.position.set(...preset.sunPos);
+
+      // 夜晚模式點亮球場探照燈與招牌暖光
+      nightLightMaterials.forEach(mat => {
+        mat.emissiveIntensity = 0.25 + preset.nightGlow * 1.35;
+      });
+      stadiumPointLights.forEach(pt => {
+        pt.intensity = preset.nightGlow * 1.8;
+      });
+
+      document.querySelectorAll('.time-btn').forEach(btn => {
+        btn.classList.toggle('is-active', btn.dataset.time === timeKey);
+      });
+    }
+
+    // =========================================================================
+    // 10. 主動畫迴圈與視窗自適應
+    // =========================================================================
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const delta = clock.getDelta();
+      const elapsed = clock.getElapsedTime();
+
+      // 相機平滑飛行插值
+      if (camTransition.active) {
+        camera.position.lerp(camTransition.targetPos, 0.06);
+        controls.target.lerp(camTransition.targetLookAt, 0.08);
+        if (camera.position.distanceTo(camTransition.targetPos) < 0.15) {
+          camTransition.active = false;
+        }
+      }
+
+      controls.update();
+
+      // 若未按下「暫停」，則執行島上動態
+      if (!appState.isPaused) {
+        // 1. 球員運球與跳投動畫
+        dynamicPlayers.forEach(p => {
+          if (p.actionType === 'shoot') {
+            const jump = Math.max(0, Math.sin(elapsed * 2.8 + p.phase));
+            p.group.position.y = p.baseY + jump * 0.42;
+            p.ball.position.y = 0.35 + jump * 0.75;
+          } else {
+            const bounce = Math.abs(Math.sin(elapsed * 5.2 + p.phase));
+            p.ball.position.y = 0.14 + bounce * 0.34;
+            p.group.rotation.y = Math.sin(elapsed * 1.5 + p.phase) * 0.35;
+          }
+        });
+
+        // 2. 風車葉片旋轉
+        windmills.forEach((rotor, idx) => {
+          rotor.rotation.z += delta * (1.2 + idx * 0.25);
+        });
+
+        // 3. 帆船繞島緩慢航行
+        sailboats.forEach(boat => {
+          boat.angle += delta * boat.speed;
+          const nx = boat.cx + Math.cos(boat.angle) * boat.radius;
+          const nz = boat.cz + Math.sin(boat.angle) * boat.radius;
+          boat.group.position.set(nx, 0.02 + Math.sin(elapsed * 2 + boat.angle) * 0.04, nz);
+          boat.group.rotation.y = -boat.angle + (boat.speed > 0 ? 0 : Math.PI);
+        });
+
+        // 4. 3D 地標定位針上下跳動
+        pinMeshes.forEach(pin => {
+          pin.group.visible = appState.showPins;
+          pin.group.position.y = pin.baseY + Math.sin(elapsed * 3.4 + pin.phase) * 0.22;
+          pin.group.rotation.y = elapsed * 1.4;
+        });
+      } else {
+        pinMeshes.forEach(pin => {
+          pin.group.visible = appState.showPins;
+        });
+      }
+
+      routeGroup.visible = appState.showRoutes;
+
+      updateBadgesPosition();
+      renderer.render(scene, camera);
+    }
+
+    function onWindowResize() {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+
+    // =========================================================================
+    // 11. 綁定所有 UI 工具列與互動按鈕事件
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      initScene();
+      animate();
+
+      // 左上角標題卡片點擊展開企劃資訊
+      document.getElementById('brandCard').addEventListener('click', () => {
+        document.getElementById('plannerPopup').classList.toggle('hidden');
+      });
+      document.getElementById('closePlannerBtn').addEventListener('click', () => {
+        document.getElementById('plannerPopup').classList.add('hidden');
+      });
+
+      // 時段切換按鈕
+      document.querySelectorAll('.time-btn').forEach(btn => {
+        btn.addEventListener('click', () => applyTimeOfDay(btn.dataset.time));
+      });
+
+      // 1. 名牌開關
+      const btnBadges = document.getElementById('btnToggleBadges');
+      btnBadges.addEventListener('click', () => {
+        appState.showBadges = !appState.showBadges;
+        btnBadges.classList.toggle('is-active', appState.showBadges);
+      });
+
+      // 2. 地標開關
+      const btnPins = document.getElementById('btnTogglePins');
+      btnPins.addEventListener('click', () => {
+        appState.showPins = !appState.showPins;
+        btnPins.classList.toggle('is-active', appState.showPins);
+      });
+
+      // 3. 協作線開關
+      const btnRoutes = document.getElementById('btnToggleRoutes');
+      btnRoutes.addEventListener('click', () => {
+        appState.showRoutes = !appState.showRoutes;
+        btnRoutes.classList.toggle('is-active', appState.showRoutes);
+      });
+
+      // 4. 暫停/恢復開關
+      const btnPause = document.getElementById('btnTogglePause');
+      btnPause.addEventListener('click', () => {
+        appState.isPaused = !appState.isPaused;
+        btnPause.classList.toggle('is-active', appState.isPaused);
+        document.getElementById('iconPause').classList.toggle('hidden', appState.isPaused);
+        document.getElementById('iconPlay').classList.toggle('hidden', !appState.isPaused);
+        document.getElementById('labelPause').textContent = appState.isPaused ? '繼續' : '暫停';
+      });
+
+      // 5. 鳥瞰視角按鈕 & 左下角重置按鈕
+      document.getElementById('btnAerialView').addEventListener('click', flyToAerialView);
+      document.getElementById('btnBottomReset').addEventListener('click', flyToAerialView);
+
+      // 6. 日誌抽屜開關
+      const btnJournal = document.getElementById('btnToggleJournal');
+      const journalDrawer = document.getElementById('journalDrawer');
+      function setJournalOpen(open) {
+        appState.isJournalOpen = open;
+        btnJournal.classList.toggle('is-active', open);
+        if (open) {
+          journalDrawer.classList.remove('translate-x-[120%]', 'opacity-0', 'pointer-events-none');
+        } else {
+          journalDrawer.classList.add('translate-x-[120%]', 'opacity-0', 'pointer-events-none');
+        }
+      }
+      btnJournal.addEventListener('click', () => setJournalOpen(!appState.isJournalOpen));
+      document.getElementById('closeJournalBtn').addEventListener('click', () => setJournalOpen(false));
+
+      // 分區詳情卡操作
+      document.getElementById('closeDetailCardBtn').addEventListener('click', () => {
+        document.getElementById('zoneDetailCard').classList.add('hidden');
+      });
+
+      document.getElementById('btnStampZone').addEventListener('click', () => {
+        const zone = ZONES_DATA.find(z => z.id === appState.activeZoneId);
+        if (zone) {
+          zone.stamped = true;
+          updateStampButtonUI(zone);
+          buildBadgeDOM();
+          renderJournalList();
+        }
+      });
+
+      document.getElementById('btnNextZone').addEventListener('click', () => {
+        const idx = ZONES_DATA.findIndex(z => z.id === appState.activeZoneId);
+        const nextIdx = (idx + 1) % ZONES_DATA.length;
+        focusOnZone(ZONES_DATA[nextIdx].id);
+      });
+
+      document.getElementById('btnResetStamps').addEventListener('click', () => {
+        ZONES_DATA.forEach((z, i) => z.stamped = (i === 0));
+        buildBadgeDOM();
+        renderJournalList();
+        if (appState.activeZoneId) {
+          const current = ZONES_DATA.find(z => z.id === appState.activeZoneId);
+          if (current) updateStampButtonUI(current);
+        }
+      });
+    });
+  </script>
+</body>
+</html>
